@@ -12,6 +12,8 @@ import {
   RotateCcw,
   GripVertical,
   Info,
+  Eye,
+  ChevronDown,
   X,
 } from 'lucide-react';
 import { AC_LOGO_DATA_URI } from './ac-logo-b64.js';
@@ -384,6 +386,22 @@ function templateBlocks(fields) {
     fixed.push(field);
   });
   return { fixed, blocks };
+}
+
+const OPENING_GROUP_KEYS = new Set(['audience', 'draftStage', 'caseType', 'attorneyFirm']);
+
+function templateFieldNotes(template) {
+  const seen = new Set();
+  const notes = [];
+  (template?.fields || []).forEach((field) => {
+    const text = String(field.guidance || '').trim();
+    if (!text) return;
+    const id = `${field.label}\n${text}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    notes.push({ key: field.key, label: field.label, text });
+  });
+  return notes;
 }
 
 function templateBlockKeys(template) {
@@ -1084,7 +1102,7 @@ const TEMPLATES = [
     id: 'draft-master-loe',
     name: '(DRAFT) Master LOE',
     menuLabel: 'Master LOE Draft',
-    intro: 'Case type stays RAF unless you choose General Damages, Wrongful Arrest, Personal Injury, or type another type. Tick only the blocks this email needs. Notes under each block stay in the form and are left out of the draft. A block that starts with “Also” uses that word only when another request is already above it; otherwise it starts with “Kindly” or “In accordance”. The 24-hour close is always included. Unclear ID and Instruction letter documents are their own blocks. Each earnings block includes the Kubheka paragraph in its own place. A block you tick moves up with the blocks already ticked, and the next one you tick sits underneath them. Drag a block by its handle to change that order.',
+    intro: 'Case type stays RAF unless you choose General Damages, Wrongful Arrest, Personal Injury, or type another type. Tick only the blocks this email needs. The notes below stay out of the draft. A block that starts with “Also” uses that word only when another request is already above it; otherwise it starts with “Kindly” or “In accordance”. The 24-hour close is always included. Unclear ID and Instruction letter documents are their own blocks. Each earnings block includes the Kubheka paragraph in its own place. A block you tick moves up with the blocks already ticked, and the next one you tick sits underneath them. Drag a block by its handle to change that order.',
     fields: [
       {
         key: 'subject',
@@ -2534,6 +2552,31 @@ export default function EmailEngine() {
   const fixedRows = fieldLayout
     ? groupFieldRows(fieldLayout.fixed.filter((field) => fieldIsVisible(field, variables) && !field.embedded))
     : null;
+  const fixedChunks = [];
+  if (fixedRows) {
+    let openingBuffer = [];
+    const flushOpening = () => {
+      if (!openingBuffer.length) return;
+      fixedChunks.push({ kind: 'opening', rows: openingBuffer });
+      openingBuffer = [];
+    };
+    fixedRows.forEach((row) => {
+      if (row.every((field) => OPENING_GROUP_KEYS.has(field.key))) openingBuffer.push(row);
+      else {
+        flushOpening();
+        fixedChunks.push({ kind: 'rows', rows: [row] });
+      }
+    });
+    flushOpening();
+  }
+  const fieldNotes = templateFieldNotes(selectedTemplate);
+  const openingField = selectedTemplate.fields?.find((field) => field.key === 'audience');
+  const openingChoice = openingField?.options?.find((option) => option.value === (variables.audience || openingField.default));
+  const draftField = selectedTemplate.fields?.find((field) => field.key === 'draftStage');
+  const draftChoice = draftField && fieldIsVisible(draftField, variables)
+    ? draftField.options?.find((option) => option.value === (variables.draftStage || draftField.default))?.label
+    : '';
+  const openingSummary = [openingChoice?.label, draftChoice, resolvedCaseType(variables) || 'RAF'].filter(Boolean).join(' · ');
   const remainingCount = countRemainingDraftRequirements(selectedTemplate, variables);
   const pageConfirmKeys = new Set((pageConfirm || []).map((item) => item.key));
 
@@ -2780,9 +2823,6 @@ export default function EmailEngine() {
           />
           <span className="min-w-0">
             <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">{field.label}</span>
-            {field.guidance ? (
-              <span className="block text-[11px] leading-snug text-slate-500 dark:text-slate-400 mt-0.5">{field.guidance}</span>
-            ) : null}
           </span>
         </label>
       );
@@ -3030,9 +3070,6 @@ export default function EmailEngine() {
             {field.type === 'toggle' || field.accordion ? null : (
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">{field.label}</label>
             )}
-            {field.type !== 'toggle' && !field.accordion && field.guidance ? (
-              <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400 mb-1">{field.guidance}</p>
-            ) : null}
             {renderStructuredField(field)}
           </div>
         ))}
@@ -3067,18 +3104,17 @@ export default function EmailEngine() {
             {header.type === 'toggle' ? renderStructuredField(header) : (
               <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 px-3 py-2.5">
                 <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">{header.label}</span>
-                {header.guidance ? (
-                  <span className="block text-[11px] leading-snug text-slate-500 dark:text-slate-400 mt-0.5">{header.guidance}</span>
-                ) : null}
               </div>
             )}
           </div>
           <button
             type="button"
+            aria-label={`Preview ${header.label}`}
+            title={`Preview ${header.label}`}
             onClick={() => openBlockPreview(header)}
-            className="mt-2 shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800"
+            className="mt-1.5 shrink-0 p-1.5 rounded-lg border border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800"
           >
-            Preview
+            <Eye className="w-4 h-4" />
           </button>
         </div>
         {header.type === 'dependants' ? (
@@ -3141,7 +3177,7 @@ export default function EmailEngine() {
                 </div>
               ) : null}
             </div>
-            {selectedTemplate.intro ? (
+            {selectedTemplate.intro || fieldNotes.length ? (
               <div className="mt-2">
                 <button
                   type="button"
@@ -3152,7 +3188,18 @@ export default function EmailEngine() {
                   <Info className="w-3.5 h-3.5" /> More info
                 </button>
                 {infoOpen ? (
-                  <p className="mt-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{selectedTemplate.intro}</p>
+                  <div className="mt-2 space-y-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {selectedTemplate.intro ? <p>{selectedTemplate.intro}</p> : null}
+                    {fieldNotes.length ? (
+                      <ul className="space-y-1.5">
+                        {fieldNotes.map((note) => (
+                          <li key={note.key}>
+                            <span className="font-semibold text-slate-600 dark:text-slate-300">{note.label}.</span> {note.text}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             ) : null}
@@ -3180,7 +3227,33 @@ export default function EmailEngine() {
 
             {fieldLayout ? (
               <div className="space-y-4">
-                {renderRows(fixedRows)}
+                {fixedChunks.map((chunk, index) => (
+                  chunk.kind === 'opening' ? (
+                    <div key="opening-case-type" className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40">
+                      <button
+                        type="button"
+                        onClick={() => setOpeningOpen((open) => !open)}
+                        aria-expanded={openingOpen}
+                        className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left"
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">Opening & Case type</span>
+                          {openingOpen ? null : (
+                            <span className="block text-[11px] leading-snug text-slate-500 dark:text-slate-400 mt-0.5">{openingSummary}</span>
+                          )}
+                        </span>
+                        <ChevronDown className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${openingOpen ? 'rotate-180' : ''}`} />
+                      </button>
+                      {openingOpen ? (
+                        <div className="px-3 pb-3 pt-3 space-y-3 border-t border-slate-100 dark:border-slate-700">
+                          {renderRows(chunk.rows)}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <React.Fragment key={`fixed-${index}`}>{renderRows(chunk.rows)}</React.Fragment>
+                  )
+                ))}
                 <div data-block-column="1" className="space-y-4">
                   {orderedBlocks.map((block) => renderBlock(block))}
                 </div>

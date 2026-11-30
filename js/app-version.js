@@ -1,8 +1,17 @@
-export const APP_VERSION = '1.3.38';
+export const APP_VERSION = '1.3.39';
 export const APP_RELEASE_DATE = '30 November 2026';
 
 /** Newest first. Shown when SYSTEM ONLINE is clicked. */
 export const APP_CHANGELOG = [
+  {
+    version: '1.3.39',
+    date: '30 Nov 2026',
+    items: [
+      'Blocks show the title only. The notes that used to sit under fields and blocks are behind More info.',
+      'Preview on a block is an eye icon.',
+      'Opening and Case type share one accordion.',
+    ],
+  },
   {
     version: '1.3.38',
     date: '30 Nov 2026',
