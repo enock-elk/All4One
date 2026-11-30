@@ -432,8 +432,99 @@ function moveBlockBefore(order, keys, fromId, toId, placeAfter = false) {
   return next;
 }
 
+const CASE_TYPE_CUSTOM = '__custom__';
+const CASE_TYPE_OPTIONS = ['RAF', 'General Damages', 'Wrongful Arrest', 'Personal Injury'];
+
+function resolvedCaseType(vars) {
+  if (vars?.caseType === CASE_TYPE_CUSTOM) return String(vars.caseTypeCustom || '').trim();
+  return String(vars?.caseType || 'RAF').trim();
+}
+
+function rafMatter(vars) {
+  const type = resolvedCaseType(vars);
+  return !type || type.toLowerCase() === 'raf';
+}
+
+function blocksLaneRect() {
+  const column = document.querySelector('#email-root [data-block-column]');
+  if (!column) return null;
+  const col = column.getBoundingClientRect();
+  const scroller = column.closest('.overflow-y-auto');
+  const view = scroller ? scroller.getBoundingClientRect() : col;
+  const top = Math.max(col.top, view.top);
+  const bottom = Math.min(col.bottom, view.bottom);
+  if (bottom - top < 24 || col.width < 40) return null;
+  return { left: col.left, right: col.right, top, bottom, width: col.width };
+}
+
+function pointerInLane(x, y, lane) {
+  if (!lane) return false;
+  return x >= lane.left - 8 && x <= lane.right + 8 && y >= lane.top - 8 && y <= lane.bottom + 8;
+}
+
+function legacyBlockHandlers(vars, claimantHtml, hasPrior, push) {
+  return {
+    secOutstanding() {
+      if (!vars.secOutstanding) return;
+      push('outstanding', `${requestLead(hasPrior())} assist us by confirming the following outstanding information:${htmlList(vars.outstandingItems, '[Outstanding information]')}`);
+    },
+    secGender() {
+      if (!vars.secGender) return;
+      push('gender', `${requestLead(hasPrior())} confirm whether ${claimantHtml} is a male or female.`);
+    },
+    secMissingDate() {
+      if (!vars.secMissingDate) return;
+      const word = rafMatter(vars) ? 'accident' : 'incident';
+      const sentence = `The date of ${word} was not provided. Kindly assist by providing the date of ${word}.`;
+      push('missing-date', hasPrior() ? `Also, ${sentence.charAt(0).toLowerCase()}${sentence.slice(1)}` : sentence);
+    },
+    secLink() {
+      if (!vars.secLink) return;
+      const lead = hasPrior()
+        ? 'Also, kindly note we are unable to view the link. Please kindly share access openly.'
+        : 'Please kindly note we are unable to view the link. Please kindly share access openly.';
+      push('link', `${lead}<br/><br/>Apologies for any inconvience.`);
+    },
+  };
+}
+
+const SHARED_REQUEST_BLOCKS = [
+  {
+    key: 'secOutstanding',
+    label: 'Outstanding information',
+    type: 'toggle',
+    guidance: 'Lists the outstanding items. This replaces the missing-information draft.',
+  },
+  {
+    key: 'outstandingItems',
+    label: 'Outstanding items',
+    type: 'lines',
+    placeholder: 'Type an outstanding item…',
+    showWhen: { key: 'secOutstanding', equals: true },
+    nested: true,
+  },
+  {
+    key: 'secGender',
+    label: 'Confirm gender',
+    type: 'toggle',
+    guidance: 'Asks whether the claimant is male or female.',
+  },
+  {
+    key: 'secMissingDate',
+    label: 'Date not provided',
+    type: 'toggle',
+    guidance: 'Asks for the date of accident on a RAF matter, or the date of the incident for any other case type.',
+  },
+  {
+    key: 'secLink',
+    label: 'Link not opening',
+    type: 'toggle',
+    guidance: 'Says the link cannot be viewed and asks them to share access.',
+  },
+];
+
 function blockDropAt(clientY, fromId) {
-  const cards = [...document.querySelectorAll('#email-root [data-block-id]')];
+  const cards = [...document.querySelectorAll('#email-root [data-block-column] [data-block-id]')];
   if (!cards.length) return { over: fromId, after: false };
   for (const card of cards) {
     const rect = card.getBoundingClientRect();
@@ -456,9 +547,13 @@ function groupFieldRows(fields) {
 
 const PREVIEW_SKIP_PARTS = new Set(['greeting', 'opening', 'turnaround', 'signoff']);
 
-function previewBlockHtml(template, blockKey) {
+function previewBlockHtml(template, blockKey, liveVars) {
   if (typeof template?.compile !== 'function') return '';
   const vars = initialVariables(template);
+  if (liveVars?.caseType) {
+    vars.caseType = liveVars.caseType;
+    vars.caseTypeCustom = liveVars.caseTypeCustom || '';
+  }
   const header = (template.fields || []).find((field) => field.key === blockKey);
   if (header?.type === 'toggle') vars[blockKey] = true;
   if (blockKey === 'adults') {
@@ -678,7 +773,7 @@ function collectGmailPushErrors(template, variables, { requireSubject = true } =
   if (byKey.claimantName && !String(variables.claimantName || '').trim()) {
     mark('claimantName', 'Claimant name');
   }
-  if (byKey.caseType && !String(variables.caseType || '').trim()) {
+  if (byKey.caseType && !resolvedCaseType(variables)) {
     mark('caseType', 'Case type');
   }
   fields
@@ -722,7 +817,7 @@ function countRemainingDraftRequirements(template, variables, { requireSubject =
 
   if (byKey.claimantTitle && titleNeedsChoice(variables.claimantTitle)) remaining += 1;
   if (byKey.claimantName && !String(variables.claimantName || '').trim()) remaining += 1;
-  if (byKey.caseType && !String(variables.caseType || '').trim()) remaining += 1;
+  if (byKey.caseType && !resolvedCaseType(variables)) remaining += 1;
   fields
     .filter((field) => field.type === 'dependants' && fieldIsVisible(field, variables))
     .forEach((field) => {
@@ -989,7 +1084,7 @@ const TEMPLATES = [
     id: 'draft-master-loe',
     name: '(DRAFT) Master LOE',
     menuLabel: 'Master LOE Draft',
-    intro: 'Tick only the blocks this email needs. Notes under each block stay in the form and are left out of the draft. A block that starts with “Also” uses that word only when another request is already above it; otherwise it starts with “Kindly” or “In accordance”. The 24-hour close is always included. Unclear ID and Instruction letter documents are their own blocks. Each earnings block includes the Kubheka paragraph in its own place. A block you tick moves up with the blocks already ticked, and the next one you tick sits underneath them. Drag a block by its handle to change that order.',
+    intro: 'Case type stays RAF unless you choose General Damages, Wrongful Arrest, Personal Injury, or type another type. Tick only the blocks this email needs. Notes under each block stay in the form and are left out of the draft. A block that starts with “Also” uses that word only when another request is already above it; otherwise it starts with “Kindly” or “In accordance”. The 24-hour close is always included. Unclear ID and Instruction letter documents are their own blocks. Each earnings block includes the Kubheka paragraph in its own place. A block you tick moves up with the blocks already ticked, and the next one you tick sits underneath them. Drag a block by its handle to change that order.',
     fields: [
       {
         key: 'subject',
@@ -1010,6 +1105,13 @@ const TEMPLATES = [
           { value: 'attorneys', label: 'Loss of Earnings — instructing attorneys' },
           { value: 'ip', label: 'Loss of Earnings — IP or others' },
         ],
+      },
+      {
+        key: 'caseType',
+        label: 'Case type',
+        type: 'caseType',
+        default: 'RAF',
+        guidance: 'RAF keeps the Loss of Earnings thank-you. Any other type is written into the thank-you. The first option lets you type a new case type.',
       },
       {
         key: 'claimantTitle',
@@ -1412,6 +1514,7 @@ const TEMPLATES = [
         nested: true,
         loeOnly: true,
       },
+      ...SHARED_REQUEST_BLOCKS,
     ],
     compile(vars) {
       const recipient = escapeHtml(filled(vars.recipientName, 'XXXXX'));
@@ -1420,11 +1523,14 @@ const TEMPLATES = [
       const add = (id, html) => { parts.push({ id, html }); };
       add('greeting', `Dear ${recipient}`);
 
+      const matter = escapeHtml(rafMatter(vars) ? 'Loss of Earnings' : (resolvedCaseType(vars) || '[Case type]'));
       if (vars.audience === 'ip') {
         const firm = escapeHtml(filled(vars.attorneyFirm, 'XXXXX Attorneys'));
-        add('opening', `Kindly note that we are undertaking Loss of Earnings Calculations for ${claimant} on behalf of <strong>${firm}</strong>.`);
-      } else {
+        add('opening', `Kindly note that we are undertaking ${matter} Calculations for ${claimant} on behalf of <strong>${firm}</strong>.`);
+      } else if (rafMatter(vars)) {
         add('opening', `Thank you for requesting a Loss of Earnings calculation for ${claimant}.`);
+      } else {
+        add('opening', `Thank you for requesting a ${matter} calculation for ${claimant}.`);
       }
 
       let hasPriorRequest = false;
@@ -1437,6 +1543,7 @@ const TEMPLATES = [
         'secNoIp', 'secAccident', 'secDob', 'secName', 'secNameOrder', 'secSurname',
         'secPayslips', 'secClearerReport', 'secUnclearId', 'secInstructionDocs',
         'secFormal', 'secInformal',
+        'secOutstanding', 'secGender', 'secMissingDate', 'secLink',
       ];
       const loeOrder = normalizeBlockOrder(vars.blockOrder, loeKeys);
       const topEarningsKey = loeOrder.find((key) => (
@@ -1550,6 +1657,7 @@ const TEMPLATES = [
           const html = buildInformalEarnings();
           if (html) pushRequest('earnings-informal', html);
         },
+        ...legacyBlockHandlers(vars, claimant, () => hasPriorRequest, pushRequest),
       };
       loeOrder.forEach((key) => emitLoe[key]?.());
 
@@ -1569,7 +1677,7 @@ const TEMPLATES = [
     id: 'draft-master-los',
     name: '(DRAFT) Master LOS',
     menuLabel: 'Master LOS Draft',
-    intro: 'The 24-hour close is always included. The thank-you is for the dependants. Deceased, adult, and child requests follow the LOS matrix. A later request starts with “Also”. Unclear deceased ID and Instruction letter documents stay available. Page numbers appear when both accident dates come from the same document. A block you tick moves up with the blocks already ticked, and the next one you tick sits underneath them. Drag a block by its handle to change that order.',
+    intro: 'Case type stays RAF unless you choose General Damages, Wrongful Arrest, Personal Injury, or type another type. The 24-hour close is always included. The thank-you is for the dependants. Deceased, adult, and child requests follow the LOS matrix. A later request starts with “Also”. Unclear deceased ID and Instruction letter documents stay available. Page numbers appear when both accident dates come from the same document. A block you tick moves up with the blocks already ticked, and the next one you tick sits underneath them. Drag a block by its handle to change that order.',
     fields: [
       {
         key: 'subject',
@@ -1602,6 +1710,13 @@ const TEMPLATES = [
           { value: 'followup', label: 'Follow-up' },
         ],
         guidance: 'Follow-up thanks them for their response instead of the first request.',
+      },
+      {
+        key: 'caseType',
+        label: 'Case type',
+        type: 'caseType',
+        default: 'RAF',
+        guidance: 'RAF keeps the Loss of Support thank-you. Any other type is written into the thank-you. The first option lets you type a new case type.',
       },
       {
         key: 'claimantTitle',
@@ -1785,6 +1900,7 @@ const TEMPLATES = [
           'Copy of the post-mortem report.',
         ],
       },
+      ...SHARED_REQUEST_BLOCKS,
     ],
     compile(vars) {
       const recipient = escapeHtml(filled(vars.recipientName, 'XXXXX'));
@@ -1793,9 +1909,14 @@ const TEMPLATES = [
       const add = (id, html) => { parts.push({ id, html }); };
       add('greeting', `Dear ${recipient}`);
       let hasPriorRequest = false;
+      const matter = escapeHtml(rafMatter(vars) ? 'Loss of Support' : (resolvedCaseType(vars) || '[Case type]'));
       if (vars.audience === 'ip') {
         const firm = escapeHtml(filled(vars.attorneyFirm, 'XXXXX Attorneys'));
-        add('opening', `Kindly note that we are undertaking Loss of Support Calculations for ${claimant} on behalf of <strong>${firm}</strong>.`);
+        add('opening', `Kindly note that we are undertaking ${matter} Calculations for ${claimant} on behalf of <strong>${firm}</strong>.`);
+      } else if (!rafMatter(vars) && vars.draftStage === 'followup') {
+        add('opening', `Thank you for your response regarding the ${matter} calculations for ${claimant}.`);
+      } else if (!rafMatter(vars)) {
+        add('opening', `Thank you for requesting a ${matter} calculation for ${claimant}.`);
       } else if (vars.draftStage === 'followup') {
         add('opening', `Thank you for your response regarding the Loss of Support calculations for the dependants of ${claimant}.`);
       } else {
@@ -1809,6 +1930,7 @@ const TEMPLATES = [
       const losKeys = [
         'secAccident', 'secLosFormal', 'secLosInformal', 'secLosPayslips', 'secLosDeathCert',
         'secLosClearerDeath', 'adults', 'children', 'secUnclearId', 'secInstructionDocs', 'secIpDocs',
+        'secOutstanding', 'secGender', 'secMissingDate', 'secLink',
       ];
       const losOrder = normalizeBlockOrder(vars.blockOrder, losKeys);
       const dependencyAfter = losOrder.filter((key) => (
@@ -1875,6 +1997,7 @@ const TEMPLATES = [
           push('instruction-docs', instructionLetterRequest(vars.instructionDocs, hasPriorRequest));
           if (dependencyAfter === 'secInstructionDocs') add('dependency', DEPENDENCY_NOTE);
         },
+        ...legacyBlockHandlers(vars, claimant, () => hasPriorRequest, push),
       };
       losOrder.forEach((key) => emitLos[key]?.());
       add('turnaround', TURNAROUND);
@@ -1885,161 +2008,6 @@ const TEMPLATES = [
         subject: subjectHasContent(typedSubject) ? typedSubject : generatedSubject,
         parts,
       };
-    },
-  },
-  {
-    id: 'draft-non-raf',
-    name: '(DRAFT) Non-RAF',
-    menuLabel: 'Non-RAF Draft',
-    intro: 'For calculations that are not Loss of Earnings or Loss of Support, including general damages and wrongful arrest. Type the case type into the thank-you. For now the only request is the date of the incident. The 24-hour close is always included.',
-    fields: [
-      {
-        key: 'subject',
-        label: 'Subject',
-        type: 'text',
-        default: '(DRAFT) ',
-        placeholder: '(DRAFT) paste the rest of the subject…',
-        guidance: '(DRAFT) is filled for you. Paste the rest of the subject after it. Required for Push to Gmail; Copy HTML does not need it.',
-      },
-      { key: 'recipientName', label: 'Recipient name', type: 'text', placeholder: 'e.g. Luzuko' },
-      {
-        key: 'claimantTitle',
-        label: 'Title',
-        type: 'select',
-        default: 'Mr/Ms',
-        row: 'claimant',
-        edge: true,
-        options: [
-          { value: 'Mr/Ms', label: 'Mr/Ms' },
-          { value: 'Mr', label: 'Mr' },
-          { value: 'Ms', label: 'Ms' },
-          { value: 'Mrs', label: 'Mrs' },
-        ],
-      },
-      {
-        key: 'claimantName',
-        label: 'Claimant',
-        type: 'text',
-        placeholder: 'e.g. S Singonzo',
-        row: 'claimant',
-      },
-      {
-        key: 'caseType',
-        label: 'Case type',
-        type: 'text',
-        placeholder: 'e.g. General Damages',
-        guidance: 'Written into the thank-you, for example General Damages or Wrongful Arrest.',
-      },
-    ],
-    compile(vars) {
-      const recipient = escapeHtml(filled(vars.recipientName, 'XXXXX'));
-      const claimant = masterClaimantHtml(vars);
-      const caseType = escapeHtml(filled(vars.caseType, '[Case type]'));
-      const parts = [];
-      const add = (id, html) => { parts.push({ id, html }); };
-      add('greeting', `Dear ${recipient}`);
-      add('opening', `Thank you for requesting a ${caseType} calculation for ${claimant}.`);
-      add('incident', 'The date of incident was not provided. Kindly assist by providing the date of incident.');
-      add('turnaround', TURNAROUND);
-      add('signoff', SIGN_OFF);
-      const generatedSubject = draftSubject(this.name, masterClaimantLabel(vars));
-      const typedSubject = String(vars.subject || '').trim();
-      return {
-        subject: subjectHasContent(typedSubject) ? typedSubject : generatedSubject,
-        parts,
-      };
-    },
-  },
-  {
-    id: 'info-req',
-    name: 'Missing Information Request',
-    legacy: true,
-    fields: [
-      ATTORNEY_FIELD,
-      CLAIMANT_FIELD,
-      {
-        key: 'missingDetails',
-        label: 'Outstanding information',
-        type: 'lines',
-        placeholder: 'Type an outstanding item…',
-      },
-    ],
-    compile(vars) {
-      const attorney = htmlField(vars, 'attorneyFirstName', '[Attorney]');
-      const claimant = escapeHtml(filled(vars.claimantFullName, '[Claimant]'));
-      const bodyHtml = [
-        `Dear ${attorney}`,
-        thankYouLoe(claimant),
-        `Kindly assist us by confirming the following outstanding information:${htmlList(vars.missingDetails, '[Outstanding information]')}`,
-        TURNAROUND,
-        SIGN_OFF,
-      ].join('<br/><br/>');
-      return { subject: `URGENT INFO REQUIRED: ${filled(vars.claimantFullName, '[Claimant]')}`, bodyHtml };
-    },
-  },
-  {
-    id: 'draft-missing-gender',
-    name: '(DRAFT) Missing Gender Info',
-    menuLabel: '(Legacy draft) Missing Gender Info',
-    legacy: true,
-    fields: [
-      ATTORNEY_FIELD,
-      CLAIMANT_FIELD,
-    ],
-    compile(vars) {
-      const attorney = htmlField(vars, 'attorneyFirstName', '[Attorney]');
-      const fullName = escapeHtml(claimantFullLabel(vars));
-      const bodyHtml = [
-        `Dear ${attorney}`,
-        thankYouLoe(fullName),
-        `Kindly confirm whether <strong>${fullName}</strong> is a male or female.`,
-        TURNAROUND,
-        SIGN_OFF,
-      ].join('<br/><br/>');
-      return { subject: draftSubject(this.name, claimantFullLabel(vars)), bodyHtml };
-    },
-  },
-  {
-    id: 'draft-missing-accident-date',
-    name: '(DRAFT) Missing Accident Date',
-    menuLabel: '(Legacy draft) Missing Accident Date',
-    legacy: true,
-    fields: [
-      ATTORNEY_FIELD,
-      CLAIMANT_FIELD,
-      GENDER_FIELD,
-    ],
-    compile(vars) {
-      const attorney = htmlField(vars, 'attorneyFirstName', '[Attorney]');
-      const shortName = escapeHtml(claimantShortLabel(vars));
-      const bodyHtml = [
-        `Dear ${attorney}`,
-        thankYouLoe(shortName),
-        'The date of accident was not provided. Kindly assist by providing the date of accident.',
-        TURNAROUND,
-        SIGN_OFF,
-      ].join('<br/><br/>');
-      return { subject: draftSubject(this.name, claimantShortLabel(vars)), bodyHtml };
-    },
-  },
-  {
-    id: 'draft-link-not-opening',
-    name: '(DRAFT) Link Not Opening',
-    menuLabel: '(Legacy draft) Link Not Opening',
-    legacy: true,
-    fields: [
-      { key: 'contactFirstName', label: 'Contact first name', type: 'text', placeholder: 'e.g. Pelisa' },
-    ],
-    compile(vars) {
-      const contact = htmlField(vars, 'contactFirstName', '[Name]');
-      const bodyHtml = [
-        `Good day ${contact}`,
-        'Thank you for your email.',
-        'Please kindly note we are unable to view the link. Please kindly share access openly.',
-        'Apologies for any inconvience.',
-        SIGN_OFF,
-      ].join('<br/><br/>');
-      return { subject: this.name, bodyHtml };
     },
   },
 ];
@@ -2638,25 +2606,34 @@ export default function EmailEngine() {
     event.preventDefault();
     const card = event.currentTarget.closest('[data-block-id]');
     const rect = card?.getBoundingClientRect();
-    const offsetX = rect ? event.clientX - rect.left : 16;
     const offsetY = rect ? event.clientY - rect.top : 16;
-    dragRef.current = { from: blockId, over: blockId, after: false, offsetX, offsetY };
+    const laneAtStart = blocksLaneRect();
+    dragRef.current = { from: blockId, over: blockId, after: false, offsetY };
     setDragOverId(blockId);
     setDragAfter(false);
     setDragGhost({
       id: blockId,
       label,
-      x: rect ? rect.left : event.clientX - offsetX,
+      x: laneAtStart ? laneAtStart.left : (rect ? rect.left : event.clientX),
       y: rect ? rect.top : event.clientY - offsetY,
-      width: rect ? rect.width : 280,
+      width: laneAtStart ? laneAtStart.width : (rect ? rect.width : 280),
     });
     document.body.style.cursor = 'grabbing';
     const scroller = event.currentTarget.closest('.overflow-y-auto');
     const move = (ev) => {
+      const lane = blocksLaneRect();
+      if (!lane || !pointerInLane(ev.clientX, ev.clientY, lane)) return;
       const ghost = ghostElRef.current;
       if (ghost) {
-        ghost.style.left = `${ev.clientX - offsetX}px`;
-        ghost.style.top = `${ev.clientY - offsetY}px`;
+        const height = ghost.offsetHeight || 44;
+        let top = ev.clientY - offsetY;
+        const minTop = lane.top;
+        const maxTop = Math.max(minTop, lane.bottom - height);
+        if (top < minTop) top = minTop;
+        if (top > maxTop) top = maxTop;
+        ghost.style.left = `${lane.left}px`;
+        ghost.style.width = `${lane.width}px`;
+        ghost.style.top = `${top}px`;
       }
       if (scroller) {
         const bounds = scroller.getBoundingClientRect();
@@ -2683,7 +2660,7 @@ export default function EmailEngine() {
   };
 
   const openBlockPreview = (field) => {
-    const html = previewBlockHtml(selectedTemplate, field.key);
+    const html = previewBlockHtml(selectedTemplate, field.key, variables);
     setBlockPreview({
       title: field.label,
       html: html || '<p>This block has no preview text yet.</p>',
@@ -2691,6 +2668,35 @@ export default function EmailEngine() {
   };
 
   const renderStructuredField = (field) => {
+    if (field.type === 'caseType') {
+      const value = variables.caseType || 'RAF';
+      const custom = value === CASE_TYPE_CUSTOM;
+      return (
+        <div className="space-y-2">
+          <select
+            value={value}
+            onChange={(e) => handleVarChange('caseType', e.target.value)}
+            aria-label="Case type"
+            className={`${inputClassFor('caseType')} appearance-none cursor-pointer`}
+          >
+            <option value={CASE_TYPE_CUSTOM} className={NATIVE_OPTION_CLASS}>Enter a new case type…</option>
+            {CASE_TYPE_OPTIONS.map((option) => (
+              <option key={option} value={option} className={NATIVE_OPTION_CLASS}>{option}</option>
+            ))}
+          </select>
+          {custom ? (
+            <input
+              type="text"
+              value={variables.caseTypeCustom || ''}
+              onChange={(e) => handleVarChange('caseTypeCustom', e.target.value)}
+              placeholder="Type the case type"
+              aria-label="New case type"
+              className={inputClassFor('caseType')}
+            />
+          ) : null}
+        </div>
+      );
+    }
     if (field.type === 'dependants') {
       const people = Array.isArray(variables[field.key]) ? variables[field.key] : [];
       const requests = dependantRequests(field.role);
@@ -3132,22 +3138,6 @@ export default function EmailEngine() {
                       {item.menuLabel || item.name}
                     </button>
                   ))}
-                  <div className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-sky-700/80 dark:text-sky-300/80">Legacy Drafts</div>
-                  {TEMPLATES.filter((item) => item.legacy).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="option"
-                      aria-selected={item.id === selectedTemplateId}
-                      onClick={() => {
-                        setSelectedTemplateId(item.id);
-                        setTemplateMenuOpen(false);
-                      }}
-                      className={`block w-full text-left px-3 py-2 text-sm text-sky-800/80 dark:text-sky-200/80 hover:bg-sky-50 dark:hover:bg-sky-950/40 ${item.id === selectedTemplateId ? 'bg-sky-50 dark:bg-sky-950/50' : ''}`}
-                    >
-                      {item.menuLabel || item.name}
-                    </button>
-                  ))}
                 </div>
               ) : null}
             </div>
@@ -3191,7 +3181,9 @@ export default function EmailEngine() {
             {fieldLayout ? (
               <div className="space-y-4">
                 {renderRows(fixedRows)}
-                {orderedBlocks.map((block) => renderBlock(block))}
+                <div data-block-column="1" className="space-y-4">
+                  {orderedBlocks.map((block) => renderBlock(block))}
+                </div>
                 {pageConfirm?.length ? (
                   <div className="rounded-xl border border-amber-300/80 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-slate-700 dark:text-slate-200 space-y-2">
                     <p>

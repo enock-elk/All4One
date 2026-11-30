@@ -1,8 +1,17 @@
-export const APP_VERSION = '1.3.37';
-export const APP_RELEASE_DATE = '27 November 2026';
+export const APP_VERSION = '1.3.38';
+export const APP_RELEASE_DATE = '30 November 2026';
 
 /** Newest first. Shown when SYSTEM ONLINE is clicked. */
 export const APP_CHANGELOG = [
+  {
+    version: '1.3.38',
+    date: '30 Nov 2026',
+    items: [
+      'Master LOE and Master LOS are the RAF drafts. Case type stays RAF unless you pick General Damages, Wrongful Arrest, Personal Injury, or type a new one.',
+      'Outstanding information, gender, a missing date, and a link that will not open are blocks on both masters. The separate legacy drafts and the Non-RAF draft are removed.',
+      'The drag thumbnail stays inside the blocks column and only moves up and down there.',
+    ],
+  },
   {
     version: '1.3.37',
     date: '27 Nov 2026',
