@@ -1,8 +1,15 @@
-export const APP_VERSION = '1.3.42';
+export const APP_VERSION = '1.3.43';
 export const APP_RELEASE_DATE = '2 December 2026';
 
 /** Newest first. Shown when SYSTEM ONLINE is clicked. */
 export const APP_CHANGELOG = [
+  {
+    version: '1.3.43',
+    date: '2 Dec 2026',
+    items: [
+      'Copy HTML and Push to Gmail no longer require a title while Confirm gender is selected. Mr/Ms stays in the draft until the gender is known.',
+    ],
+  },
   {
     version: '1.3.42',
     date: '2 Dec 2026',

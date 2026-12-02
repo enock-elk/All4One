@@ -625,6 +625,11 @@ function titleNeedsChoice(title) {
   return !value || value === 'Mr/Ms';
 }
 
+/** Confirm gender means the title is still unknown, so Mr/Ms is allowed. */
+function claimantTitleCanWait(variables) {
+  return Boolean(variables?.secGender);
+}
+
 function titlePronouns(title) {
   const value = String(title || '').trim().toLowerCase();
   if (value === 'ms' || value === 'mrs' || value === 'miss') return { subject: 'she', possessive: 'her' };
@@ -771,7 +776,7 @@ function collectGmailPushErrors(template, variables, { requireSubject = true } =
   if (byKey.recipientName && !String(variables.recipientName || '').trim()) {
     mark('recipientName', 'Recipient name');
   }
-  if (byKey.claimantTitle && titleNeedsChoice(variables.claimantTitle)) {
+  if (byKey.claimantTitle && !claimantTitleCanWait(variables) && titleNeedsChoice(variables.claimantTitle)) {
     mark('claimantTitle', 'Claimant title');
   }
   if (byKey.claimantName && !String(variables.claimantName || '').trim()) {
@@ -819,7 +824,7 @@ function countRemainingDraftRequirements(template, variables, { requireSubject =
   if (requireSubject && byKey.subject && !subjectHasContent(variables.subject)) remaining += 1;
   if (byKey.recipientName && !String(variables.recipientName || '').trim()) remaining += 1;
 
-  if (byKey.claimantTitle && titleNeedsChoice(variables.claimantTitle)) remaining += 1;
+  if (byKey.claimantTitle && !claimantTitleCanWait(variables) && titleNeedsChoice(variables.claimantTitle)) remaining += 1;
   if (byKey.claimantName && !String(variables.claimantName || '').trim()) remaining += 1;
   if (byKey.caseType && !resolvedCaseType(variables)) remaining += 1;
   fields
