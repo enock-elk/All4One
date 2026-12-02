@@ -1,8 +1,15 @@
-export const APP_VERSION = '1.3.39';
-export const APP_RELEASE_DATE = '30 November 2026';
+export const APP_VERSION = '1.3.40';
+export const APP_RELEASE_DATE = '2 December 2026';
 
 /** Newest first. Shown when SYSTEM ONLINE is clicked. */
 export const APP_CHANGELOG = [
+  {
+    version: '1.3.40',
+    date: '2 Dec 2026',
+    items: [
+      'More info puts each note back under its own field and block, instead of listing them together.',
+    ],
+  },
   {
     version: '1.3.39',
     date: '30 Nov 2026',

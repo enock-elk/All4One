@@ -390,20 +390,6 @@ function templateBlocks(fields) {
 
 const OPENING_GROUP_KEYS = new Set(['audience', 'draftStage', 'caseType', 'attorneyFirm']);
 
-function templateFieldNotes(template) {
-  const seen = new Set();
-  const notes = [];
-  (template?.fields || []).forEach((field) => {
-    const text = String(field.guidance || '').trim();
-    if (!text) return;
-    const id = `${field.label}\n${text}`;
-    if (seen.has(id)) return;
-    seen.add(id);
-    notes.push({ key: field.key, label: field.label, text });
-  });
-  return notes;
-}
-
 function templateBlockKeys(template) {
   return templateBlocks(template?.fields).blocks.map((block) => block.id);
 }
@@ -2569,7 +2555,6 @@ export default function EmailEngine() {
     });
     flushOpening();
   }
-  const fieldNotes = templateFieldNotes(selectedTemplate);
   const openingField = selectedTemplate.fields?.find((field) => field.key === 'audience');
   const openingChoice = openingField?.options?.find((option) => option.value === (variables.audience || openingField.default));
   const draftField = selectedTemplate.fields?.find((field) => field.key === 'draftStage');
@@ -2823,6 +2808,9 @@ export default function EmailEngine() {
           />
           <span className="min-w-0">
             <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">{field.label}</span>
+            {infoOpen && field.guidance ? (
+              <span className="block text-[11px] leading-snug text-slate-500 dark:text-slate-400 mt-0.5">{field.guidance}</span>
+            ) : null}
           </span>
         </label>
       );
@@ -3070,6 +3058,9 @@ export default function EmailEngine() {
             {field.type === 'toggle' || field.accordion ? null : (
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">{field.label}</label>
             )}
+            {infoOpen && field.type !== 'toggle' && !field.accordion && field.guidance ? (
+              <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400 mb-1">{field.guidance}</p>
+            ) : null}
             {renderStructuredField(field)}
           </div>
         ))}
@@ -3104,6 +3095,9 @@ export default function EmailEngine() {
             {header.type === 'toggle' ? renderStructuredField(header) : (
               <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 px-3 py-2.5">
                 <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">{header.label}</span>
+                {infoOpen && header.guidance ? (
+                  <span className="block text-[11px] leading-snug text-slate-500 dark:text-slate-400 mt-0.5">{header.guidance}</span>
+                ) : null}
               </div>
             )}
           </div>
@@ -3177,32 +3171,20 @@ export default function EmailEngine() {
                 </div>
               ) : null}
             </div>
-            {selectedTemplate.intro || fieldNotes.length ? (
-              <div className="mt-2">
-                <button
-                  type="button"
-                  onClick={() => setInfoOpen((open) => !open)}
-                  aria-expanded={infoOpen}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800"
-                >
-                  <Info className="w-3.5 h-3.5" /> More info
-                </button>
-                {infoOpen ? (
-                  <div className="mt-2 space-y-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                    {selectedTemplate.intro ? <p>{selectedTemplate.intro}</p> : null}
-                    {fieldNotes.length ? (
-                      <ul className="space-y-1.5">
-                        {fieldNotes.map((note) => (
-                          <li key={note.key}>
-                            <span className="font-semibold text-slate-600 dark:text-slate-300">{note.label}.</span> {note.text}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+            <div className="mt-2">
+              <button
+                type="button"
+                onClick={() => setInfoOpen((open) => !open)}
+                aria-expanded={infoOpen}
+                aria-pressed={infoOpen}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${infoOpen ? 'text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40' : 'text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
+              >
+                <Info className="w-3.5 h-3.5" /> More info
+              </button>
+              {infoOpen && selectedTemplate.intro ? (
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{selectedTemplate.intro}</p>
+              ) : null}
+            </div>
           </div>
 
           <div className="p-5 rounded-2xl border border-slate-100 dark:border-slate-700/50 bg-slate-50 dark:bg-slate-900/50">
