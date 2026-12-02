@@ -2317,6 +2317,20 @@ export default function EmailEngine() {
     try { localStorage.setItem(EMAIL_SPLIT_KEY, String(width)); } catch { /* private mode */ }
   };
 
+  useEffect(() => {
+    const root = document.getElementById('email-root');
+    if (!root) return undefined;
+    const fit = () => {
+      if (window.matchMedia('(max-width: 860px)').matches) return;
+      const width = root.getBoundingClientRect().width;
+      if (width > 0) setSplitWidth(inputsWidthRef.current, width);
+    };
+    fit();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    observer?.observe(root);
+    return () => observer?.disconnect();
+  }, []);
+
   const beginSplitDrag = (event) => {
     if (window.matchMedia('(max-width: 860px)').matches) return;
     event.preventDefault();
@@ -3319,9 +3333,9 @@ export default function EmailEngine() {
       />
 
       {/* COLUMN 2: LIVE PREVIEW & EXPORT */}
-      <div className="flex-1 min-w-0 flex flex-col relative bg-slate-200/60 dark:bg-[#0f172a]">
-        <div className="workspace-toolbar h-16 shrink-0 flex items-center justify-between px-6 border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md z-10">
-          <div className="flex items-center gap-2">
+      <div className="workspace-pane flex-1 min-w-0 flex flex-col relative bg-slate-200/60 dark:bg-[#0f172a]">
+        <div className="workspace-toolbar shrink-0 flex items-center justify-between px-6 border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md z-10">
+          <div className="workspace-status flex items-center gap-2 min-w-0">
             <RefreshCw className="w-4 h-4 text-emerald-500" />
             <span className="text-xs font-bold tracking-wide uppercase text-slate-500 dark:text-slate-400">HTML Compiled</span>
           </div>
@@ -3365,10 +3379,10 @@ export default function EmailEngine() {
               onClick={() => pushToGmail()} 
               disabled={isPushing}
               title={gmailLinked ? 'Create a Gmail draft' : 'Creates a Gmail draft. Use Connect Gmail if you only want to connect.'}
-              className="flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-bold transition-all active:scale-95 disabled:cursor-not-allowed disabled:active:scale-100 disabled:opacity-50 bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-600/20"
+              className="workspace-action-primary flex items-center justify-center gap-2 px-5 py-2 rounded-lg text-sm font-bold transition-all active:scale-95 disabled:cursor-not-allowed disabled:active:scale-100 disabled:opacity-50 bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-600/20"
             >
-              {isPushing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} 
-              Push to Gmail
+              {isPushing ? <RefreshCw className="w-4 h-4 shrink-0 animate-spin" /> : <Send className="w-4 h-4 shrink-0" />}
+              <span>Push to Gmail</span>
             </button>
           </div>
         </div>
@@ -3399,7 +3413,7 @@ export default function EmailEngine() {
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto p-8 custom-scroll flex justify-center">
+        <div className="workspace-preview flex-1 overflow-y-auto p-8 custom-scroll flex justify-center">
           <div className="w-full bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden flex flex-col self-start" style={{ colorScheme: 'light' }}>
             <div className="bg-slate-50 px-6 py-4 border-b border-slate-100">
               <div className="flex items-center gap-4 mb-3">
@@ -3410,7 +3424,7 @@ export default function EmailEngine() {
               </div>
               <div className="flex items-center gap-4">
                 <span className="text-slate-400 font-medium text-sm w-16">Subject</span>
-                <div className="flex-1 font-semibold text-slate-800 text-lg border-b border-slate-200 pb-1">
+                <div className="flex-1 min-w-0 font-semibold text-slate-800 text-lg border-b border-slate-200 pb-1 break-words">
                   {compiledContent.subject}
                 </div>
               </div>

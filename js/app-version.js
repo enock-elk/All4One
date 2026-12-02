@@ -1,8 +1,15 @@
-export const APP_VERSION = '1.3.41';
+export const APP_VERSION = '1.3.42';
 export const APP_RELEASE_DATE = '2 December 2026';
 
 /** Newest first. Shown when SYSTEM ONLINE is clicked. */
 export const APP_CHANGELOG = [
+  {
+    version: '1.3.42',
+    date: '2 Dec 2026',
+    items: [
+      'Push to Gmail stays one line and fills the width of a narrow preview. Toolbars, the header, and the email form shrink to the screen instead of running off it.',
+    ],
+  },
   {
     version: '1.3.41',
     date: '2 Dec 2026',

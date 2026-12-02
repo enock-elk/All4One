@@ -960,9 +960,9 @@ export default function AffidavitAutomation() {
       </div>
 
       {/* COLUMN 3: WYSIWYG PREVIEW */}
-      <div className={`${isFullscreen ? 'fixed inset-0 z-50' : 'flex-1 relative'} flex flex-col bg-slate-200/60 dark:bg-[#0f172a]`}>
-        <div className="workspace-toolbar h-16 shrink-0 flex items-center justify-between px-6 border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md z-10">
-          <div className="flex items-center gap-2">
+      <div className={`${isFullscreen ? 'fixed inset-0 z-50' : 'workspace-pane flex-1 relative'} flex flex-col bg-slate-200/60 dark:bg-[#0f172a]`}>
+        <div className="workspace-toolbar shrink-0 flex items-center justify-between px-6 border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md z-10">
+          <div className="workspace-status flex items-center gap-2 min-w-0">
             <RefreshCw className="w-4 h-4 text-slate-400 animate-spin-slow" />
             <span className="text-xs font-bold tracking-wide uppercase text-slate-500 dark:text-slate-400">Live Render</span>
             {previewEdited && (
@@ -1000,8 +1000,8 @@ export default function AffidavitAutomation() {
             <button onClick={copyToClipboard} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-all">
               <Copy className="w-4 h-4" /> Copy
             </button>
-            <button onClick={() => handleFeedbackSubmit(true)} className="flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-bold bg-amber-500 hover:bg-amber-600 text-slate-900 shadow-lg shadow-amber-500/20 transition-all">
-              <Download className="w-4 h-4" /> Export Word
+            <button onClick={() => handleFeedbackSubmit(true)} className="workspace-action-primary flex items-center justify-center gap-2 px-5 py-2 rounded-lg text-sm font-bold bg-amber-500 hover:bg-amber-600 text-slate-900 shadow-lg shadow-amber-500/20 transition-all">
+              <Download className="w-4 h-4 shrink-0" /> <span>Export Word</span>
             </button>
           </div>
         </div>

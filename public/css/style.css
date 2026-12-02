@@ -443,6 +443,15 @@
   line-height: 1.15;
   letter-spacing: -0.015em;
   text-shadow: 0 1px 12px rgba(2, 6, 23, 0.2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#app-header,
+.header-context {
+  min-width: 0;
 }
 
 .header-status-badge {
@@ -1333,6 +1342,101 @@
 
 @keyframes workspace-loader-spin {
   to { transform: rotate(360deg); }
+}
+
+/* Panes and toolbars stay inside the window, including a narrow preview column. */
+#app-view,
+#app-view > .flex-1,
+main,
+.tab-content,
+#email-root,
+#affidavit-root {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.workspace-pane {
+  container-type: inline-size;
+  container-name: workspace;
+  min-width: 0;
+}
+
+.workspace-toolbar {
+  height: auto;
+  min-height: 4rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  max-width: 100%;
+}
+
+.workspace-status {
+  flex: 1 1 auto;
+}
+
+.workspace-status span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.workspace-actions > button,
+.workspace-actions > a {
+  white-space: nowrap;
+  max-width: 100%;
+  min-height: 2.5rem;
+}
+
+.workspace-actions svg {
+  flex: none;
+}
+
+@container workspace (max-width: 720px) {
+  .workspace-toolbar {
+    align-items: stretch;
+    padding: 0.7rem !important;
+  }
+
+  .workspace-status {
+    width: 100%;
+  }
+
+  .workspace-actions {
+    width: 100%;
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(9.25rem, 1fr));
+  }
+
+  .workspace-actions > button,
+  .workspace-actions > a {
+    justify-content: center;
+    padding-left: 0.7rem;
+    padding-right: 0.7rem;
+  }
+
+  .workspace-actions > .workspace-action-primary {
+    grid-column: 1 / -1 !important;
+  }
+
+  .workspace-preview {
+    padding: 0.85rem !important;
+  }
+}
+
+@container workspace (max-width: 420px) {
+  .workspace-actions {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 .email-split-handle {
