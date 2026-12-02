@@ -410,10 +410,41 @@ function blockIsTicked(key, variables) {
   return variables?.[key] === true;
 }
 
+const ID_CONFIRM_BLOCKS = new Set(['secDob', 'secName', 'secNameOrder', 'secSurname', 'secGender']);
+
+function idConfirmRunMap(order, variables) {
+  const active = (Array.isArray(order) ? order : []).filter((key) => variables?.[key] === true);
+  const info = new Map();
+  let run = [];
+  const flush = () => {
+    run.forEach((key, index) => {
+      info.set(key, { size: run.length, last: index === run.length - 1 });
+    });
+    run = [];
+  };
+  active.forEach((key) => {
+    if (ID_CONFIRM_BLOCKS.has(key)) run.push(key);
+    else flush();
+  });
+  flush();
+  return info;
+}
+
 function promoteTickedBlock(order, keys, variables, key) {
   const normalized = normalizeBlockOrder(order, keys);
   const selected = normalized.filter((id) => id !== key && blockIsTicked(id, variables));
   const rest = normalized.filter((id) => id !== key && !blockIsTicked(id, variables));
+  if (ID_CONFIRM_BLOCKS.has(key)) {
+    let insertAt = -1;
+    selected.forEach((id, index) => {
+      if (ID_CONFIRM_BLOCKS.has(id)) insertAt = index + 1;
+    });
+    if (insertAt >= 0) {
+      const nextSelected = [...selected];
+      nextSelected.splice(insertAt, 0, key);
+      return [...nextSelected, ...rest];
+    }
+  }
   return [...selected, key, ...rest];
 }
 
@@ -1559,6 +1590,8 @@ const TEMPLATES = [
         (key === 'secFormal' && vars.secFormal) || (key === 'secInformal' && vars.secInformal)
       ));
       const topEarnings = topEarningsKey === 'secFormal' ? 'formal' : topEarningsKey === 'secInformal' ? 'informal' : '';
+      const idRuns = idConfirmRunMap(loeOrder, vars);
+      const sharesIdLine = (key) => (idRuns.get(key)?.size || 0) >= 2;
 
       const buildFormalEarnings = () => {
         if (!vars.secFormal) return '';
@@ -1611,25 +1644,30 @@ const TEMPLATES = [
         secName() {
           if (!vars.secName) return;
           const sameNameSource = sameDocument(vars.nameOtSource, vars.nameIpSource);
+          const idLine = sharesIdLine('secName') ? '' : orIdDocumentPronoun(masterPronoun(vars));
           pushRequest('name', `${requestLead(hasPriorRequest)} assist us by confirming the correct spelling of the claimant\u2019s name.${htmlRichList([
             boldReportLine(vars.nameOt, vars.nameOtSource, '[spelling]', 'OT report', sameNameSource ? vars.nameOtPage : ''),
             boldReportLine(vars.nameIp, vars.nameIpSource, '[spelling]', 'IP report', sameNameSource ? vars.nameIpPage : ''),
-          ])}${orIdDocumentPronoun(masterPronoun(vars))}`);
+          ])}${idLine}`);
         },
         secNameOrder() {
           if (!vars.secNameOrder) return;
           const pronoun = masterPronoun(vars);
+          const idTail = sharesIdLine('secNameOrder') ? '' : `, or alternatively, ${pronoun} ID document`;
           pushRequest('name-order', alsoPrefix(
             hasPriorRequest,
-            `The order of ${claimant} full names and surname are unclear. Kindly assist by providing ${claimant}\u2019s full names and surname, or alternatively, ${pronoun} ID document.`,
+            `The order of ${claimant} full names and surname are unclear. Kindly assist by providing ${claimant}\u2019s full names and surname${idTail}.`,
           ));
         },
         secSurname() {
           if (!vars.secSurname) return;
+          const confirm = sharesIdLine('secSurname')
+            ? 'Could you please confirm the correct spelling of the claimant\u2019s surname?'
+            : 'Could you please confirm the correct spelling of the claimant\u2019s surname, or alternatively provide a copy of their identification documents to verify the correct spelling?';
           pushRequest('surname', `${requestLead(hasPriorRequest)} note that there is a discrepancy in the claimant\u2019s surname:${htmlRichList([
             `<strong>${escapeHtml(filled(vars.surnameEmail, '[surname]'))}</strong> as per the Email`,
             `<strong>${escapeHtml(filled(vars.surnameIp, '[surname]'))}</strong> as per the IP report`,
-          ])}<br/><br/>Could you please confirm the correct spelling of the claimant\u2019s surname, or alternatively provide a copy of their identification documents to verify the correct spelling?`);
+          ])}<br/><br/>${confirm}`);
         },
         secPayslips() {
           if (!vars.secPayslips) return;
@@ -1668,7 +1706,13 @@ const TEMPLATES = [
         },
         ...legacyBlockHandlers(vars, claimant, () => hasPriorRequest, pushRequest),
       };
-      loeOrder.forEach((key) => emitLoe[key]?.());
+      loeOrder.forEach((key) => {
+        emitLoe[key]?.();
+        const run = idRuns.get(key);
+        if (run?.last && run.size >= 2) {
+          pushRequest(`id-document-${key}`, orIdDocumentPronoun(masterPronoun(vars)));
+        }
+      });
 
 
       add('turnaround', TURNAROUND);
@@ -2008,7 +2052,14 @@ const TEMPLATES = [
         },
         ...legacyBlockHandlers(vars, claimant, () => hasPriorRequest, push),
       };
-      losOrder.forEach((key) => emitLos[key]?.());
+      const losIdRuns = idConfirmRunMap(losOrder, vars);
+      losOrder.forEach((key) => {
+        emitLos[key]?.();
+        const run = losIdRuns.get(key);
+        if (run?.last && run.size >= 2) {
+          push(`id-document-${key}`, orIdDocumentPronoun(masterPronoun(vars)));
+        }
+      });
       add('turnaround', TURNAROUND);
       add('signoff', SIGN_OFF);
       const generatedSubject = draftSubject(this.name, masterClaimantLabel(vars));

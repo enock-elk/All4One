@@ -1,8 +1,15 @@
-export const APP_VERSION = '1.3.43';
+export const APP_VERSION = '1.3.44';
 export const APP_RELEASE_DATE = '2 December 2026';
 
 /** Newest first. Shown when SYSTEM ONLINE is clicked. */
 export const APP_CHANGELOG = [
+  {
+    version: '1.3.44',
+    date: '2 Dec 2026',
+    items: [
+      'Name, surname, date of birth, and gender sit together when more than one is ticked. The ID-document sentence is written once, after that group.',
+    ],
+  },
   {
     version: '1.3.43',
     date: '2 Dec 2026',
