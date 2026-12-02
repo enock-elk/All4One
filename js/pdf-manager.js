@@ -77,6 +77,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const previewRotate90 = document.getElementById('pdf-preview-rotate-90');
     const previewRotateCcw = document.getElementById('pdf-preview-rotate-ccw');
     const previewRotateCw = document.getElementById('pdf-preview-rotate-cw');
+    const previewScroll = document.getElementById('pdf-preview-scroll');
+    const previewRotator = document.getElementById('pdf-preview-rotator');
+    const previewZoom = document.getElementById('pdf-preview-zoom');
+    const previewZoomLabel = document.getElementById('pdf-preview-zoom-label');
+    const previewZoomIn = document.getElementById('pdf-preview-zoom-in');
+    const previewZoomOut = document.getElementById('pdf-preview-zoom-out');
     const pickModal = document.getElementById('pdf-pick-modal');
     const pickTitle = document.getElementById('pdf-pick-title');
     const pickHint = document.getElementById('pdf-pick-hint');
@@ -108,6 +114,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let previewToken = 0;
     let previewOpen = false;
     let previewBitmap = null;
+    let previewZoomLevel = 100;
+    let previewPan = null;
     let prefetchTimer = null;
     let pickResolve = null;
 
@@ -601,9 +609,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const idx = Number(e.currentTarget.closest('.page-card').dataset.index);
                 pages[idx].rotation = normalizeRotation((pages[idx].rotation || 0) + 90);
                 updateCardRotationDisplay(idx);
-                if (previewOpen && previewIndex === idx) {
+                    if (previewOpen && previewIndex === idx) {
                     syncPreviewRotateUi(pages[idx].rotation);
-                    if (previewBitmap) drawPreviewFromBitmap(previewBitmap, pages[idx].rotation);
+                    layoutPreview({ center: true });
                 }
                 refreshIcons();
             });
@@ -663,44 +671,61 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function fitPreviewMedia(node, pixelWidth, pixelHeight) {
-        const frame = node.parentElement;
-        const maxW = Math.max(1, frame?.clientWidth || pixelWidth);
-        const maxH = Math.max(1, frame?.clientHeight || pixelHeight);
-        const ratio = pixelWidth / pixelHeight;
-        let cssW = maxW;
-        let cssH = cssW / ratio;
-        if (cssH > maxH) {
-            cssH = maxH;
-            cssW = cssH * ratio;
-        }
-        node.style.width = `${Math.max(1, Math.floor(cssW))}px`;
-        node.style.height = `${Math.max(1, Math.floor(cssH))}px`;
+    function activePreviewNode() {
+        if (previewCanvas && !previewCanvas.classList.contains('hidden')) return previewCanvas;
+        if (previewImage && !previewImage.classList.contains('hidden')) return previewImage;
+        return null;
     }
 
-    function drawPreviewFromBitmap(bitmap, rotation) {
+    function layoutPreview({ center = false } = {}) {
+        const node = activePreviewNode();
+        if (!node || !previewRotator || !previewScroll) return;
+        const pixelW = node === previewCanvas ? previewCanvas.width : (previewImage.naturalWidth || 1);
+        const pixelH = node === previewCanvas ? previewCanvas.height : (previewImage.naturalHeight || 1);
+        const angle = normalizeRotation(pages[previewIndex]?.rotation || 0);
+        const rad = (angle * Math.PI) / 180;
+        const boxW = Math.abs(pixelW * Math.cos(rad)) + Math.abs(pixelH * Math.sin(rad));
+        const boxH = Math.abs(pixelW * Math.sin(rad)) + Math.abs(pixelH * Math.cos(rad));
+        const maxW = Math.max(1, previewScroll.clientWidth);
+        const maxH = Math.max(1, previewScroll.clientHeight);
+        const fit = Math.min(maxW / Math.max(1, boxW), maxH / Math.max(1, boxH));
+        const scale = fit * (previewZoomLevel / 100);
+        node.style.width = `${Math.max(1, pixelW * scale)}px`;
+        node.style.height = `${Math.max(1, pixelH * scale)}px`;
+        node.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
+        previewRotator.style.width = `${Math.max(1, boxW * scale)}px`;
+        previewRotator.style.height = `${Math.max(1, boxH * scale)}px`;
+        previewScroll.classList.toggle('can-pan', previewZoomLevel > 100);
+        if (center) {
+            previewScroll.scrollLeft = Math.max(0, (previewScroll.scrollWidth - previewScroll.clientWidth) / 2);
+            previewScroll.scrollTop = Math.max(0, (previewScroll.scrollHeight - previewScroll.clientHeight) / 2);
+        }
+    }
+
+    function paintPreviewBitmap(bitmap) {
         if (!previewCanvas || !bitmap) return;
-        const rot = (normalizeRotation(rotation) * Math.PI) / 180;
-        const w = bitmap.width;
-        const h = bitmap.height;
-        const cos = Math.abs(Math.cos(rot));
-        const sin = Math.abs(Math.sin(rot));
-        const bw = Math.max(1, Math.ceil(w * cos + h * sin));
-        const bh = Math.max(1, Math.ceil(w * sin + h * cos));
-        previewCanvas.width = bw;
-        previewCanvas.height = bh;
+        previewCanvas.width = bitmap.width;
+        previewCanvas.height = bitmap.height;
         const ctx = previewCanvas.getContext('2d', { alpha: false });
-        ctx.imageSmoothingEnabled = false;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, bw, bh);
-        ctx.save();
-        ctx.translate(bw / 2, bh / 2);
-        ctx.rotate(rot);
-        ctx.drawImage(bitmap, -w / 2, -h / 2);
-        ctx.restore();
-        fitPreviewMedia(previewCanvas, bw, bh);
+        ctx.fillRect(0, 0, bitmap.width, bitmap.height);
+        ctx.drawImage(bitmap, 0, 0);
         previewCanvas.classList.remove('hidden');
         previewImage?.classList.add('hidden');
+        layoutPreview({ center: true });
+    }
+
+    function syncPreviewZoomUi() {
+        if (previewZoom) previewZoom.value = String(previewZoomLevel);
+        if (previewZoomLabel) previewZoomLabel.textContent = `${previewZoomLevel}%`;
+    }
+
+    function setPreviewZoom(next) {
+        previewZoomLevel = Math.min(500, Math.max(100, Math.round(Number(next) || 100)));
+        syncPreviewZoomUi();
+        layoutPreview({ center: true });
     }
 
     function syncPreviewRotateUi(angle) {
@@ -726,7 +751,7 @@ document.addEventListener('DOMContentLoaded', () => {
         pages[previewIndex].rotation = normalizeRotation(angle);
         syncPreviewRotateUi(pages[previewIndex].rotation);
         updateCardRotationDisplay(previewIndex);
-        if (previewBitmap) drawPreviewFromBitmap(previewBitmap, pages[previewIndex].rotation);
+        layoutPreview({ center: true });
         refreshIcons();
     }
 
@@ -750,6 +775,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function closePagePreview() {
         previewOpen = false;
+        previewZoomLevel = 100;
+        syncPreviewZoomUi();
         previewModal?.classList.add('hidden');
         clearTimeout(prefetchTimer);
     }
@@ -774,11 +801,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (page.thumbUrl && previewImage) {
             previewImage.onload = () => {
                 if (previewCanvas && !previewCanvas.classList.contains('hidden')) return;
-                fitPreviewMedia(previewImage, previewImage.naturalWidth || 1, previewImage.naturalHeight || 1);
+                layoutPreview({ center: true });
             };
             previewImage.src = page.thumbUrl;
-            previewImage.style.transform = `rotate(${page.rotation || 0}deg)`;
             previewImage.classList.remove('hidden');
+            if (previewImage.complete) layoutPreview({ center: true });
         } else {
             previewImage?.classList.add('hidden');
         }
@@ -789,7 +816,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const bitmap = await getPageBitmap(specs, { scale: previewScaleForDisplay(), passwordsStr: passwords() });
             if (token !== previewToken) return;
             previewBitmap = bitmap;
-            drawPreviewFromBitmap(bitmap, page.rotation || 0);
+            paintPreviewBitmap(bitmap);
             queuePreviewPrefetch(idx);
         } catch (err) {
             console.warn('Preview failed:', err);
@@ -1651,6 +1678,51 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!previewOpen) return;
         setPreviewPageRotation((pages[previewIndex]?.rotation || 0) + 1);
     });
+    previewZoom?.addEventListener('input', () => {
+        if (!previewOpen) return;
+        setPreviewZoom(previewZoom.value);
+    });
+    previewZoomIn?.addEventListener('click', () => {
+        if (!previewOpen) return;
+        setPreviewZoom(previewZoomLevel + 25);
+    });
+    previewZoomOut?.addEventListener('click', () => {
+        if (!previewOpen) return;
+        setPreviewZoom(previewZoomLevel - 25);
+    });
+    previewScroll?.addEventListener('wheel', (event) => {
+        if (!previewOpen) return;
+        event.preventDefault();
+        setPreviewZoom(previewZoomLevel + (event.deltaY < 0 ? 15 : -15));
+    }, { passive: false });
+    previewScroll?.addEventListener('pointerdown', (event) => {
+        if (!previewOpen || event.button !== 0 || previewZoomLevel <= 100) return;
+        if (event.target.closest('button, input, label, a')) return;
+        previewPan = {
+            x: event.clientX,
+            y: event.clientY,
+            left: previewScroll.scrollLeft,
+            top: previewScroll.scrollTop,
+        };
+        previewScroll.setPointerCapture?.(event.pointerId);
+        previewScroll.classList.add('is-panning');
+    });
+    previewScroll?.addEventListener('pointermove', (event) => {
+        if (!previewPan || !previewScroll) return;
+        previewScroll.scrollLeft = previewPan.left - (event.clientX - previewPan.x);
+        previewScroll.scrollTop = previewPan.top - (event.clientY - previewPan.y);
+    });
+    const endPreviewPan = () => {
+        previewPan = null;
+        previewScroll?.classList.remove('is-panning');
+    };
+    previewScroll?.addEventListener('pointerup', endPreviewPan);
+    previewScroll?.addEventListener('pointercancel', endPreviewPan);
+    if (previewScroll && 'ResizeObserver' in window) {
+        new ResizeObserver(() => {
+            if (previewOpen) layoutPreview();
+        }).observe(previewScroll);
+    }
     document.addEventListener('keydown', (e) => {
         if (pickModal && !pickModal.classList.contains('hidden')) {
             if (e.key === 'Escape') finishPick(null);

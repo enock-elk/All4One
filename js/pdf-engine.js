@@ -371,12 +371,16 @@ export async function imagesToPdf(imageEntries) {
         const { PDFDocument } = window.PDFLib;
         const pdf = await PDFDocument.create();
         for (const entry of imageEntries) {
+            const angle = normalizedAngle(entry.rotation || 0);
+            if (angle && !isCardinalAngle(angle)) {
+                const source = await canvasFromImageBytes(entry.bytes, entry.mime);
+                await embedRasterPage(pdf, source, angle, 1);
+                continue;
+            }
             const image = await embedImageInPdf(pdf, entry.bytes, entry.mime);
             const page = pdf.addPage([image.width, image.height]);
             page.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height });
-            if (entry.rotation) {
-                page.setRotation(window.PDFLib.degrees(((entry.rotation % 360) + 360) % 360));
-            }
+            if (angle) page.setRotation(window.PDFLib.degrees(angle));
         }
         return { success: true, bytes: await pdf.save({ useObjectStreams: false }) };
     } catch (err) {
@@ -384,9 +388,61 @@ export async function imagesToPdf(imageEntries) {
     }
 }
 
+function normalizedAngle(angle) {
+    return ((Number(angle) || 0) % 360 + 360) % 360;
+}
+
 function isCardinalAngle(angle) {
-    const r = ((Number(angle) || 0) % 360 + 360) % 360;
+    const r = normalizedAngle(angle);
     return r === 0 || r === 90 || r === 180 || r === 270;
+}
+
+function drawSourceRotated(source, angle) {
+    const rot = normalizedAngle(angle);
+    if (!rot) return source;
+    const w = source.width;
+    const h = source.height;
+    const rad = (rot * Math.PI) / 180;
+    const cos = Math.abs(Math.cos(rad));
+    const sin = Math.abs(Math.sin(rad));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(w * cos + h * sin));
+    canvas.height = Math.max(1, Math.ceil(w * sin + h * cos));
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.save();
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(rad);
+    ctx.drawImage(source, -w / 2, -h / 2);
+    ctx.restore();
+    return canvas;
+}
+
+async function canvasFromImageBytes(bytes, mime) {
+    const url = bytesToObjectUrl(bytes, mime || 'image/jpeg');
+    try {
+        const img = await loadImageElement(url);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, img.width);
+        canvas.height = Math.max(1, img.height);
+        canvas.getContext('2d').drawImage(img, 0, 0);
+        return canvas;
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+async function embedRasterPage(out, source, angle, pointScale) {
+    const painted = drawSourceRotated(source, angle);
+    const jpeg = await canvasToJpegBytes(painted, 0.92);
+    const image = await out.embedJpg(jpeg);
+    const pageWidth = painted.width / pointScale;
+    const pageHeight = painted.height / pointScale;
+    const page = out.addPage([pageWidth, pageHeight]);
+    page.drawImage(image, { x: 0, y: 0, width: pageWidth, height: pageHeight });
 }
 
 export async function buildPdfFromPages(pageItems, passwordsStr = '') {
@@ -403,66 +459,29 @@ export async function buildPdfFromPages(pageItems, passwordsStr = '') {
             out.addPage(copied);
         };
 
-        const addArbitraryRotatedPage = async (copied, angle) => {
-            const existing = copied.getRotation().angle || 0;
-            copied.setRotation(degrees(0));
-            const total = ((existing + angle) % 360 + 360) % 360;
-            const embedded = await out.embedPage(copied);
-            const width = embedded.width;
-            const height = embedded.height;
-            const rad = (total * Math.PI) / 180;
-            const cosA = Math.abs(Math.cos(rad));
-            const sinA = Math.abs(Math.sin(rad));
-            const bw = width * cosA + height * sinA;
-            const bh = width * sinA + height * cosA;
-            const page = out.addPage([bw, bh]);
-            const x0 = -width / 2;
-            const y0 = -height / 2;
-            const cos = Math.cos(rad);
-            const sin = Math.sin(rad);
-            page.drawPage(embedded, {
-                x: bw / 2 + x0 * cos - y0 * sin,
-                y: bh / 2 + x0 * sin + y0 * cos,
-                width,
-                height,
-                rotate: degrees(total),
-            });
-        };
-
         for (const item of pageItems) {
-            const angle = item.rotation || 0;
+            const angle = normalizedAngle(item.rotation || 0);
             if (item.kind === 'image') {
+                if (angle && !isCardinalAngle(angle)) {
+                    const source = await canvasFromImageBytes(item.bytes, item.mime);
+                    await embedRasterPage(out, source, angle, 1);
+                    continue;
+                }
                 const image = await embedImageInPdf(out, item.bytes, item.mime);
                 const width = image.width;
                 const height = image.height;
-                if (!angle) {
-                    const page = out.addPage([width, height]);
-                    page.drawImage(image, { x: 0, y: 0, width, height });
-                    continue;
-                }
-                if (isCardinalAngle(angle)) {
-                    const page = out.addPage([width, height]);
-                    page.drawImage(image, { x: 0, y: 0, width, height });
-                    page.setRotation(degrees(((angle % 360) + 360) % 360));
-                    continue;
-                }
-                const rad = (angle * Math.PI) / 180;
-                const cosA = Math.abs(Math.cos(rad));
-                const sinA = Math.abs(Math.sin(rad));
-                const bw = width * cosA + height * sinA;
-                const bh = width * sinA + height * cosA;
-                const page = out.addPage([bw, bh]);
-                const x0 = -width / 2;
-                const y0 = -height / 2;
-                const cos = Math.cos(rad);
-                const sin = Math.sin(rad);
-                page.drawImage(image, {
-                    x: bw / 2 + x0 * cos - y0 * sin,
-                    y: bh / 2 + x0 * sin + y0 * cos,
-                    width,
-                    height,
-                    rotate: degrees(((angle % 360) + 360) % 360),
+                const page = out.addPage([width, height]);
+                page.drawImage(image, { x: 0, y: 0, width, height });
+                if (angle) page.setRotation(degrees(angle));
+                continue;
+            }
+
+            if (angle && !isCardinalAngle(angle)) {
+                const source = await renderPdfPageToCanvas(item.bytes, item.pageIndex, {
+                    scale: 2,
+                    passwords,
                 });
+                await embedRasterPage(out, source, angle, 2);
                 continue;
             }
 
@@ -472,13 +491,8 @@ export async function buildPdfFromPages(pageItems, passwordsStr = '') {
                 docCache.set(item.fileId, src);
             }
             const [copied] = await out.copyPages(src, [item.pageIndex]);
-            if (!angle) {
-                out.addPage(copied);
-            } else if (isCardinalAngle(angle)) {
-                addCardinalRotatedPage(copied, angle);
-            } else {
-                await addArbitraryRotatedPage(copied, angle);
-            }
+            if (!angle) out.addPage(copied);
+            else addCardinalRotatedPage(copied, angle);
         }
 
         return { success: true, bytes: await out.save({ useObjectStreams: false }) };
@@ -518,12 +532,12 @@ export async function splitPageItems(pageItems, ranges, passwordsStr = '') {
     }
 }
 
-async function renderPdfPageToCanvas(bytes, pageIndex, { scale = 1.4, rotation = 0, passwords = [], pdf } = {}) {
+async function renderPdfPageToCanvas(bytes, pageIndex, { scale = 1.4, rotation, passwords = [], pdf } = {}) {
     const owned = !pdf;
     const doc = pdf || await openPdfJs(bytes, passwords);
     try {
         const page = await doc.getPage(pageIndex + 1);
-        const viewport = page.getViewport({ scale, rotation });
+        const viewport = page.getViewport({ scale, rotation: rotation == null ? (page.rotate || 0) : rotation });
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.floor(viewport.width));
         canvas.height = Math.max(1, Math.floor(viewport.height));
@@ -556,26 +570,17 @@ export async function pdfPagesToJpegs(pageItems, { quality = 0.85, scale = 1.5, 
                     const ctx = canvas.getContext('2d');
                     ctx.fillStyle = '#ffffff';
                     ctx.fillRect(0, 0, canvas.width, canvas.height);
-                    if (item.rotation) {
-                        canvas.width = (item.rotation % 180 === 0) ? img.width : img.height;
-                        canvas.height = (item.rotation % 180 === 0) ? img.height : img.width;
-                        ctx.fillStyle = '#ffffff';
-                        ctx.fillRect(0, 0, canvas.width, canvas.height);
-                        ctx.translate(canvas.width / 2, canvas.height / 2);
-                        ctx.rotate((item.rotation * Math.PI) / 180);
-                        ctx.drawImage(img, -img.width / 2, -img.height / 2);
-                    } else {
-                        ctx.drawImage(img, 0, 0);
-                    }
+                    ctx.drawImage(img, 0, 0);
+                    canvas = drawSourceRotated(canvas, item.rotation || 0);
                 } finally {
                     URL.revokeObjectURL(url);
                 }
             } else {
                 canvas = await renderPdfPageToCanvas(item.bytes, item.pageIndex, {
                     scale,
-                    rotation: item.rotation || 0,
                     passwords,
                 });
+                canvas = drawSourceRotated(canvas, item.rotation || 0);
             }
             const jpeg = await canvasToJpegBytes(canvas, quality);
             files.push({
@@ -648,7 +653,6 @@ export async function getPageBitmap(item, { scale, passwordsStr = '' } = {}) {
         const pdf = await getCachedPreviewPdf(item.fileId, item.bytes, passwords);
         const canvas = await renderPdfPageToCanvas(item.bytes, item.pageIndex, {
             scale: renderScale,
-            rotation: 0,
             passwords,
             pdf,
         });
@@ -710,17 +714,11 @@ export async function compressPages(pageItems, {
                 const url = bytesToObjectUrl(item.bytes, item.mime || 'image/jpeg');
                 try {
                     const img = await loadImageElement(url);
-                    const canvas = document.createElement('canvas');
-                    const rot = ((item.rotation || 0) % 360 + 360) % 360;
-                    const swap = rot === 90 || rot === 270;
-                    canvas.width = Math.max(1, swap ? img.height : img.width);
-                    canvas.height = Math.max(1, swap ? img.width : img.height);
-                    const ctx = canvas.getContext('2d');
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillRect(0, 0, canvas.width, canvas.height);
-                    ctx.translate(canvas.width / 2, canvas.height / 2);
-                    ctx.rotate((rot * Math.PI) / 180);
-                    ctx.drawImage(img, -img.width / 2, -img.height / 2);
+                    const plain = document.createElement('canvas');
+                    plain.width = Math.max(1, img.width);
+                    plain.height = Math.max(1, img.height);
+                    plain.getContext('2d').drawImage(img, 0, 0);
+                    const canvas = drawSourceRotated(plain, item.rotation || 0);
                     const jpeg = await canvasToJpegBytes(canvas, jpegQuality);
                     const image = await out.embedJpg(jpeg);
                     const page = out.addPage([image.width, image.height]);
@@ -738,17 +736,16 @@ export async function compressPages(pageItems, {
                 pdfJsDocs.push(pdf);
             }
             const page = await pdf.getPage(item.pageIndex + 1);
-            const rotation = item.rotation || 0;
-            const baseVp = page.getViewport({ scale: 1, rotation });
-            const renderVp = page.getViewport({ scale: renderScale, rotation });
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.floor(renderVp.width));
-            canvas.height = Math.max(1, Math.floor(renderVp.height));
-            await page.render({ canvasContext: canvas.getContext('2d'), viewport: renderVp }).promise;
+            const renderVp = page.getViewport({ scale: renderScale });
+            const plain = document.createElement('canvas');
+            plain.width = Math.max(1, Math.floor(renderVp.width));
+            plain.height = Math.max(1, Math.floor(renderVp.height));
+            await page.render({ canvasContext: plain.getContext('2d'), viewport: renderVp }).promise;
+            const canvas = drawSourceRotated(plain, item.rotation || 0);
             const jpeg = await canvasToJpegBytes(canvas, jpegQuality);
             const image = await out.embedJpg(jpeg);
-            const pdfPage = out.addPage([baseVp.width, baseVp.height]);
-            pdfPage.drawImage(image, { x: 0, y: 0, width: baseVp.width, height: baseVp.height });
+            const pdfPage = out.addPage([canvas.width / renderScale, canvas.height / renderScale]);
+            pdfPage.drawImage(image, { x: 0, y: 0, width: pdfPage.getWidth(), height: pdfPage.getHeight() });
         }
 
         const bytes = await out.save({ useObjectStreams: true });

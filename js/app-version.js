@@ -1,8 +1,16 @@
-export const APP_VERSION = '1.3.40';
+export const APP_VERSION = '1.3.41';
 export const APP_RELEASE_DATE = '2 December 2026';
 
 /** Newest first. Shown when SYSTEM ONLINE is clicked. */
 export const APP_CHANGELOG = [
+  {
+    version: '1.3.41',
+    date: '2 Dec 2026',
+    items: [
+      'The page preview tilts without redrawing the page on every degree, and zoom lets you look closer. Drag the page when it is zoomed in.',
+      'Download, merge, and the other save tools keep a tilted page in the PDF, matching the preview.',
+    ],
+  },
   {
     version: '1.3.40',
     date: '2 Dec 2026',
